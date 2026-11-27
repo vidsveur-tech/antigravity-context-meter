@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Context Meter</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      --cm-bg: var(--background, #16181d);
+      --cm-card: var(--card, color-mix(in srgb, var(--cm-fg) 4%, var(--cm-bg)));
+      --cm-fg: var(--foreground, #e6e8ec);
+      --cm-muted: var(--muted-foreground, #8b93a1);
+      --cm-border: var(--border, color-mix(in srgb, var(--cm-fg) 11%, transparent));
+      --cm-primary: var(--primary, #3b82f6);
+      --cm-ok: #22c55e;
+      --cm-warn: #f59e0b;
+      --cm-crit: #ef4444;
+      --cm-sys: color-mix(in srgb, var(--cm-fg) 32%, transparent);
+      --cm-hover: color-mix(in srgb, var(--cm-fg) 7%, transparent);
+      --cm-mono: var(--editor-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--cm-bg);
+      color: var(--cm-fg);
+      font-size: 12.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      max-width: 560px;
+      margin: 0 auto;
+      padding: 12px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .conv-select-wrap {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    select.conv-select {
+      width: 100%;
+      appearance: none;
+      background: var(--cm-card);
+      color: var(--cm-fg);
+      border: 1px solid var(--cm-border);
+      border-radius: 6px;
+      padding: 5px 24px 5px 8px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      outline: none;
+      text-overflow: ellipsis;
+      background-image: linear-gradient(45deg, transparent 50%, var(--cm-muted) 50%),
+                        linear-gradient(135deg, var(--cm-muted) 50%, transparent 50%);
+      background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+    }
+    select.conv-select:focus { border-color: var(--cm-primary); }
+
+    .live-pill {
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--cm-muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--cm-border);
+      background: var(--cm-card);
+      user-select: none;
+    }
+
+    .dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      background: var(--cm-ok);
+    }
+    .live-pill.running .dot {
+      background: var(--cm-primary);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--cm-primary) 28%, transparent);
+      animation: pulse 1.2s infinite ease-in-out;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    /* Cards */
+    .card {
+      background: var(--cm-card);
+      border: 1px solid var(--cm-border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .hero-nums {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .big-num {
+      font-family: var(--cm-mono);
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .limit-label {
+      font-family: var(--cm-mono);
+      font-size: 12px;
+      color: var(--cm-muted);
+    }
+
+    .pct-badge {
+      font-family: var(--cm-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--cm-ok) 15%, transparent);
+      color: var(--cm-ok);
+    }
+    .pct-badge.warn {
+      background: color-mix(in srgb, var(--cm-warn) 16%, transparent);
+      color: var(--cm-warn);
+    }
+    .pct-badge.crit {
+      background: color-mix(in srgb, var(--cm-crit) 16%, transparent);
+      color: var(--cm-crit);
+    }
+
+    /* Progress bar */
+    .bar-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--cm-fg) 9%, transparent);
+      overflow: hidden;
+      display: flex;
+      margin-bottom: 9px;
+    }
+
+    .bar-seg-sys {
+      height: 100%;
+      background: var(--cm-sys);
+      transition: width 0.35s ease;
+    }
+
+    .bar-seg-chat {
+      height: 100%;
+      background: var(--cm-ok);
+      transition: width 0.35s ease, background-color 0.25s ease;
+    }
+    .bar-seg-chat.warn { background: var(--cm-warn); }
+    .bar-seg-chat.crit { background: var(--cm-crit); }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--cm-muted);
+    }
+
+    .legend-items {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .leg {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    .mono { font-family: var(--cm-mono); }
+
+    /* Target budget switcher */
+    .budget-row {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--cm-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .budget-label {
+      font-size: 11px;
+      color: var(--cm-muted);
+    }
+
+    .pills {
+      display: inline-flex;
+      gap: 3px;
+      background: color-mix(in srgb, var(--cm-fg) 5%, transparent);
+      padding: 2px;
+      border-radius: 6px;
+    }
+
+    .pill-btn {
+      border: none;
+      background: transparent;
+      color: var(--cm-muted);
+      font-family: var(--cm-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .pill-btn:hover { color: var(--cm-fg); }
+    .pill-btn.active {
+      background: var(--cm-card);
+      color: var(--cm-fg);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+      font-weight: 600;
+    }
+
+    /* Quota Card */
+    .quota-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+
+    .quota-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .section-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .icon-btn {
+      border: 1px solid var(--cm-border);
+      background: transparent;
+      color: var(--cm-muted);
+      width: 22px;
+      height: 22px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .icon-btn:hover {
+      color: var(--cm-fg);
+      background: var(--cm-hover);
+    }
+    .icon-btn.spinning {
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+
+    .quota-rows {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .quota-item-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .quota-name {
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    .quota-right {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-family: var(--cm-mono);
+      font-size: 11.5px;
+    }
+
+    .quota-reset {
+      font-size: 10.5px;
+      color: var(--cm-muted);
+      font-family: inherit;
+    }
+
+    .quota-pct {
+      font-weight: 700;
+    }
+
+    .quota-track {
+      width: 100%;
+      height: 6.5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--cm-fg) 9%, transparent);
+      overflow: hidden;
+    }
+
+    .quota-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--cm-ok);
+      transition: width 0.35s ease, background-color 0.25s ease;
+    }
+    .quota-fill.warn { background: var(--cm-warn); }
+    .quota-fill.crit { background: var(--cm-crit); }
+
+    /* Warning banner */
+    .alert-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      background: color-mix(in srgb, var(--cm-warn) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--cm-warn) 35%, transparent);
+      color: var(--cm-fg);
+    }
+    .alert-banner.show { display: flex; }
+
+    /* KPI Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .kpi {
+      background: var(--cm-card);
+      border: 1px solid var(--cm-border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      min-width: 0;
+    }
+
+    .kpi-title {
+      font-size: 11px;
+      color: var(--cm-muted);
+      margin-bottom: 3px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-val {
+      font-family: var(--cm-mono);
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--cm-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Step chart */
+    .chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    .chart-detail {
+      font-family: var(--cm-mono);
+      font-size: 11px;
+      color: var(--cm-muted);
+      min-height: 16px;
+      margin-bottom: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bars {
+      height: 72px;
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      padding-top: 4px;
+      border-bottom: 1px solid var(--cm-border);
+    }
+
+    .bar-col {
+      flex: 1;
+      min-width: 3px;
+      max-width: 18px;
+      height: 100%;
+      display: flex;
+      align-items: flex-end;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .bar-fill {
+      width: 100%;
+      border-radius: 2px 2px 0 0;
+      background: color-mix(in srgb, var(--cm-primary) 72%, transparent);
+      transition: height 0.2s ease, background-color 0.15s ease;
+    }
+    .bar-col:hover .bar-fill,
+    .bar-col.selected .bar-fill {
+      background: var(--cm-primary);
+    }
+    .bar-col.compacted .bar-fill {
+      background: var(--cm-ok);
+    }
+
+    /* Top Spikes list */
+    .spikes-wrap {
+      margin-top: 10px;
+      padding-top: 9px;
+      border-top: 1px solid var(--cm-border);
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .spikes-wrap.show { display: flex; }
+
+    .spikes-title {
+      font-size: 11px;
+      color: var(--cm-muted);
+      margin-bottom: 1px;
+    }
+
+    .spike-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 4px 6px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 11.5px;
+      background: color-mix(in srgb, var(--cm-fg) 3.5%, transparent);
+    }
+    .spike-row:hover,
+    .spike-row.selected {
+      background: var(--cm-hover);
+    }
+
+    .spike-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .spike-step {
+      font-family: var(--cm-mono);
+      font-size: 10.5px;
+      color: var(--cm-muted);
+      flex-shrink: 0;
+    }
+
+    .spike-cause {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .spike-delta {
+      font-family: var(--cm-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--cm-warn);
+      flex-shrink: 0;
+    }
+
+    /* Footer actions */
+    .actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .btn {
+      border: 1px solid var(--cm-border);
+      background: var(--cm-card);
+      color: var(--cm-fg);
+      font-size: 11.5px;
+      font-weight: 500;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { background: var(--cm-hover); }
+
+    .empty-state {
+      text-align: center;
+      padding: 24px 14px;
+      color: var(--cm-muted);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="conv-select-wrap">
+        <select id="convSelect" class="conv-select" title="Выбор диалога">
+          <option value="">Текущий чат (авто)</option>
+        </select>
+      </div>
+      <div id="livePill" class="live-pill" title="Обновляется автоматически каждые 2 сек">
+        <span class="dot"></span>
+        <span id="liveText">Live</span>
+      </div>
+    </div>
+
+    <div id="emptyBox" class="card empty-state" style="display:none;">
+      Ожидание первого ответа модели в этом чате…
+    </div>
+
+    <div id="mainContent" style="display:flex; flex-direction:column; gap:10px;">
+      <!-- Context Window Card -->
+      <div class="card">
+        <div class="hero-top">
+          <div class="hero-nums">
+            <span id="usedNum" class="big-num">—</span>
+            <span id="limitNum" class="limit-label">/ 1.0M</span>
+          </div>
+          <span id="pctBadge" class="pct-badge">0%</span>
+        </div>
+
+        <div class="bar-track">
+          <div id="barSys" class="bar-seg-sys" style="width:0%" title="Системный промпт и схемы инструментов"></div>
+          <div id="barChat" class="bar-seg-chat" style="width:0%" title="История сообщений и выводы инструментов"></div>
+        </div>
+
+        <div class="legend-row">
+          <div class="legend-items">
+            <span class="leg">
+              <span class="swatch" style="background:var(--cm-sys)"></span>
+              Система: <strong id="sysNum" class="mono" style="color:var(--cm-fg)">—</strong>
+            </span>
+            <span class="leg">
+              <span id="chatSwatch" class="swatch" style="background:var(--cm-ok)"></span>
+              Диалог: <strong id="chatNum" class="mono" style="color:var(--cm-fg)">—</strong>
+            </span>
+          </div>
+          <span>Свободно: <span id="freeNum" class="mono">—</span></span>
+        </div>
+
+        <div class="budget-row">
+          <span class="budget-label" title="Шкала и цветовые пороги считаются от выбранного ориентира">Ориентир шкалы:</span>
+          <div class="pills" id="budgetPills">
+            <button class="pill-btn active" data-limit="0">Авто</button>
+            <button class="pill-btn" data-limit="500000">500k</button>
+            <button class="pill-btn" data-limit="250000">250k</button>
+            <button class="pill-btn" data-limit="150000">150k</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="alertBanner" class="alert-banner">
+        <span id="alertText">Контекст заметно заполнен — можно сжать историю через <code class="mono">/compact</code>.</span>
+      </div>
+    </div>
+
+    <!-- Quota Card (Always visible even on brand-new empty chats!) -->
+    <div id="quotaCard" class="card">
+      <div class="quota-head">
+        <div class="quota-title-wrap">
+          <span class="section-title">Остаток лимитов</span>
+          <div id="quotaGroupPills" class="pills" style="display:none;"></div>
+        </div>
+        <button id="refreshQuotaBtn" class="icon-btn" title="Обновить квоту сейчас">↻</button>
+      </div>
+
+      <div id="quotaBody" class="quota-rows">
+        <div style="font-size:11.5px; color:var(--cm-muted);">Загрузка квот…</div>
+      </div>
+    </div>
+
+    <div id="secondaryContent" style="display:flex; flex-direction:column; gap:10px;">
+      <div class="grid">
+        <div class="kpi">
+          <div class="kpi-title">Попадание в кэш</div>
+          <div id="cacheVal" class="kpi-val">—</div>
+          <div id="cacheSub" class="kpi-sub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-title">Активная модель</div>
+          <div id="modelVal" class="kpi-val" style="font-family:inherit; font-size:12.5px;">—</div>
+          <div id="modelSub" class="kpi-sub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-title">Шаги и инструменты</div>
+          <div id="stepsVal" class="kpi-val">—</div>
+          <div id="stepsSub" class="kpi-sub">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-title">Всего за сессию</div>
+          <div id="cumVal" class="kpi-val">—</div>
+          <div id="cumSub" class="kpi-sub">—</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="chart-head">
+          <span class="section-title">Динамика контекста по вызовам модели</span>
+          <span id="peakLabel" class="mono" style="font-size:11px; color:var(--cm-muted);">Пик: —</span>
+        </div>
+        <div id="chartDetail" class="chart-detail">Наведите на столбец для деталей шага</div>
+        <div id="bars" class="bars"></div>
+
+        <div id="spikesWrap" class="spikes-wrap">
+          <div class="spikes-title">Топ скачков контекста (что съело больше всего):</div>
+          <div id="spikesList" style="display:flex; flex-direction:column; gap:4px;"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="copyCompactBtn" class="btn" title="Скопировать команду /compact в буфер обмена">
+          <span class="mono">/compact</span> — скопировать
+        </button>
+        <span id="updatedLabel" class="mono" style="font-size:11px; color:var(--cm-muted);">—</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const hostConvId = (window.sidecar && window.sidecar.conversationId) || '';
+    let selectedConvId = '';
+    let customLimit = 0;
+    let lastEtag = '';
+    let lastData = null;
+    let prevRunState = '';
+    let selectedStepIdx = null;
+
+    let quotaData = null;
+    let manualGroupIdx = null; // null = auto-select based on active model
+
+    function apiPost(path, body) {
+      if (window.sidecar && typeof window.sidecar.fetch === 'function') {
+        return window.sidecar.fetch(path, { method: 'POST', body: JSON.stringify(body || {}) });
+      }
+      return fetch(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+      });
+    }
+
+    function fmtTokens(n) {
+      const num = Number(n || 0);
+      if (num >= 1_000_000) return (num / 1_048_576 >= 0.96 && num === 1_048_576) ? '1.0M' : (num / 1_000_000).toFixed(2).replace(/\.00$/, '.0') + 'M';
+      if (num >= 10_000) return (num / 1_000).toFixed(1) + 'k';
+      if (num >= 1_000) return (num / 1_000).toFixed(2) + 'k';
+      return String(num);
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '';
+      try {
+        const d = new Date(iso);
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      } catch {
+        return '';
+      }
+    }
+
+    function fmtResetCountdown(iso) {
+      if (!iso) return '';
+      const target = new Date(iso).getTime();
+      if (!Number.isFinite(target)) return '';
+      const diffMs = target - Date.now();
+      if (diffMs <= 0) return 'скоро обновится';
+      const totalMins = Math.floor(diffMs / 60000);
+      const days = Math.floor(totalMins / 1440);
+      const hours = Math.floor((totalMins % 1440) / 60);
+      const mins = totalMins % 60;
+      if (days > 0) return `сброс через ${days}д ${hours}ч`;
+      if (hours > 0) return `сброс через ${hours}ч ${mins}м`;
+      return `сброс через ${mins}м`;
+    }
+
+    function shortGroupLabel(name) {
+      const s = String(name || '');
+      if (/gemini/i.test(s)) return 'Gemini';
+      if (/claude/i.test(s)) return 'Claude / GPT';
+      return s.length > 14 ? s.slice(0, 12) + '…' : s;
+    }
+
+    function pickDefaultGroupIdx(groups) {
+      if (!Array.isArray(groups) || !groups.length) return 0;
+      if (manualGroupIdx !== null && groups[manualGroupIdx]) return manualGroupIdx;
+      const m = String(lastData?.model || '').toLowerCase();
+      if (m.includes('claude') || m.includes('gpt')) {
+        const idx = groups.findIndex((g) => /claude|gpt/i.test(g.name));
+        if (idx >= 0) return idx;
+      }
+      const gIdx = groups.findIndex((g) => /gemini/i.test(g.name));
+      return gIdx >= 0 ? gIdx : 0;
+    }
+
+    function remainingTier(pct) {
+      if (pct === null || pct === undefined) return '';
+      if (pct <= 15) return 'crit';
+      if (pct <= 40) return 'warn';
+      return '';
+    }
+
+    function renderQuota() {
+      const body = document.getElementById('quotaBody');
+      const pills = document.getElementById('quotaGroupPills');
+      if (!quotaData) return;
+
+      if (!quotaData.ok || !Array.isArray(quotaData.groups) || !quotaData.groups.length) {
+        pills.style.display = 'none';
+        body.innerHTML = `<div style="font-size:11.5px; color:var(--cm-muted);">Квота недоступна${quotaData.error ? ': ' + quotaData.error : ''}</div>`;
+        return;
+      }
+
+      const groups = quotaData.groups;
+      const activeIdx = pickDefaultGroupIdx(groups);
+
+      if (groups.length > 1) {
+        pills.style.display = 'inline-flex';
+        pills.innerHTML = '';
+        groups.forEach((g, idx) => {
+          const b = document.createElement('button');
+          b.className = 'pill-btn' + (idx === activeIdx ? ' active' : '');
+          b.textContent = shortGroupLabel(g.name);
+          b.title = g.description || g.name;
+          b.addEventListener('click', () => {
+            manualGroupIdx = idx;
+            renderQuota();
+          });
+          pills.appendChild(b);
+        });
+      } else {
+        pills.style.display = 'none';
+      }
+
+      const group = groups[activeIdx];
+      const rows = [
+        group.fiveHour ? { label: 'Five Hour Limit Remaining', item: group.fiveHour } : null,
+        group.weekly ? { label: 'Weekly Limit Remaining', item: group.weekly } : null,
+      ].filter(Boolean);
+
+      body.innerHTML = '';
+      for (const r of rows) {
+        const pct = r.item.remainingPct ?? 0;
+        const pctLabel = pct % 1 === 0 ? `${pct}%` : `${pct.toFixed(1)}%`;
+        const tier = remainingTier(pct);
+        const colorVar = tier === 'crit' ? 'var(--cm-crit)' : tier === 'warn' ? 'var(--cm-warn)' : 'var(--cm-ok)';
+        const resetStr = fmtResetCountdown(r.item.resetTime);
+
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <div class="quota-item-top">
+            <span class="quota-name">${r.label}</span>
+            <span class="quota-right">
+              ${resetStr ? `<span class="quota-reset">${resetStr}</span>` : ''}
+              <span class="quota-pct" style="color:${colorVar}">${pctLabel}</span>
+            </span>
+          </div>
+          <div class="quota-track">
+            <div class="quota-fill${tier ? ' ' + tier : ''}" style="width:${Math.max(0, Math.min(100, pct))}%"></div>
+          </div>
+        `;
+        if (r.item.description) wrap.title = r.item.description;
+        body.appendChild(wrap);
+      }
+    }
+
+    async function pollQuota(force = false) {
+      const btn = document.getElementById('refreshQuotaBtn');
+      if (force) btn.classList.add('spinning');
+      try {
+        const res = await apiPost('/api/quota', { force });
+        if (!res.ok) return;
+        quotaData = await res.json();
+        renderQuota();
+      } catch (err) {
+        console.error('Quota poll error:', err);
+      } finally {
+        if (force) btn.classList.remove('spinning');
+      }
+    }
+
+    function effectiveLimit(data) {
+      return customLimit > 0 ? customLimit : (data?.modelLimit || 1_048_576);
+    }
+
+    function renderStepDetail(step) {
+      const el = document.getElementById('chartDetail');
+      if (!step) {
+        el.textContent = 'Наведите на столбец для деталей шага';
+        return;
+      }
+      const sign = step.deltaTokens >= 0 ? '+' : '';
+      const causeStr = step.cause ? ` · ${step.cause}` : '';
+      const compactTag = step.compacted ? ' [СЖАТО]' : '';
+      el.textContent =
+        `#${step.index} (${fmtTime(step.createdAt)}) · ${fmtTokens(step.totalContext)} (${sign}${fmtTokens(step.deltaTokens)})${compactTag}${causeStr}`;
+    }
+
+    function render(data) {
+      if (!data) return;
+      const livePill = document.getElementById('livePill');
+      const liveText = document.getElementById('liveText');
+      const isRunning = data.runState === 'RUN_STATE_RUNNING';
+      livePill.classList.toggle('running', isRunning);
+      liveText.textContent = isRunning ? 'Думает…' : 'Live';
+
+      // When a running agent turn finishes, refresh quota automatically!
+      if (prevRunState === 'RUN_STATE_RUNNING' && data.runState && data.runState !== 'RUN_STATE_RUNNING') {
+        pollQuota(true);
+      }
+      prevRunState = data.runState || '';
+
+      const emptyBox = document.getElementById('emptyBox');
+      const mainContent = document.getElementById('mainContent');
+      const secondaryContent = document.getElementById('secondaryContent');
+      if (data.empty || !data.modelCalls) {
+        emptyBox.style.display = 'block';
+        mainContent.style.display = 'none';
+        secondaryContent.style.display = 'none';
+        return;
+      }
+      emptyBox.style.display = 'none';
+      mainContent.style.display = 'flex';
+      secondaryContent.style.display = 'flex';
+
+      const lim = effectiveLimit(data);
+      const used = data.currentContextTokens || 0;
+      const sys = Math.min(used, data.systemOverheadTokens || 0);
+      const chat = Math.max(0, used - sys);
+      const free = Math.max(0, lim - used);
+      const pctRaw = lim > 0 ? (used / lim) * 100 : 0;
+      const pctStr = pctRaw >= 10 ? pctRaw.toFixed(0) + '%' : pctRaw.toFixed(1) + '%';
+
+      const tier = pctRaw >= 80 ? 'crit' : pctRaw >= 50 ? 'warn' : '';
+
+      document.getElementById('usedNum').textContent = fmtTokens(used);
+      document.getElementById('limitNum').textContent = '/ ' + fmtTokens(lim);
+
+      const pctBadge = document.getElementById('pctBadge');
+      pctBadge.textContent = pctStr;
+      pctBadge.className = 'pct-badge' + (tier ? ' ' + tier : '');
+
+      const sysPct = Math.min(100, lim > 0 ? (sys / lim) * 100 : 0);
+      const chatPct = Math.min(100 - sysPct, lim > 0 ? (chat / lim) * 100 : 0);
+      document.getElementById('barSys').style.width = sysPct.toFixed(2) + '%';
+      const barChat = document.getElementById('barChat');
+      barChat.style.width = chatPct.toFixed(2) + '%';
+      barChat.className = 'bar-seg-chat' + (tier ? ' ' + tier : '');
+
+      const chatSwatch = document.getElementById('chatSwatch');
+      chatSwatch.style.background = tier === 'crit' ? 'var(--cm-crit)' : tier === 'warn' ? 'var(--cm-warn)' : 'var(--cm-ok)';
+
+      document.getElementById('sysNum').textContent = fmtTokens(sys);
+      document.getElementById('chatNum').textContent = fmtTokens(chat);
+      document.getElementById('freeNum').textContent = fmtTokens(free);
+
+      const autoBtn = document.querySelector('#budgetPills [data-limit="0"]');
+      if (autoBtn) autoBtn.textContent = `Авто (${fmtTokens(data.modelLimit)})`;
+
+      const alertBanner = document.getElementById('alertBanner');
+      alertBanner.classList.toggle('show', pctRaw >= 65);
+
+      document.getElementById('cacheVal').textContent = `${data.cacheHitPct}%`;
+      document.getElementById('cacheSub').textContent =
+        `${fmtTokens(data.latestCachedTokens)} кэш · ${fmtTokens(data.latestInputTokens)} новых`;
+
+      document.getElementById('modelVal').textContent = data.modelDisplay || '—';
+      document.getElementById('modelSub').textContent =
+        `Лимит окна: ${fmtTokens(data.modelLimit)} токенов`;
+
+      document.getElementById('stepsVal').textContent =
+        `${data.modelCalls} выз. · ${data.totalToolCalls} тулов`;
+      const extraInfo = [];
+      extraInfo.push(`сообщений: ${data.userTurns}`);
+      if (data.compactionsCount > 0) extraInfo.push(`сжатий: ${data.compactionsCount}`);
+      if (data.subagentLaunches > 0) extraInfo.push(`субагентов: ${data.subagentLaunches}`);
+      document.getElementById('stepsSub').textContent = extraInfo.join(' · ');
+
+      document.getElementById('cumVal').textContent = fmtTokens(data.cumulative?.totalProcessed || 0);
+      document.getElementById('cumSub').textContent =
+        `Out: ${fmtTokens(data.cumulative?.output || 0)} · New In: ${fmtTokens(data.cumulative?.uncachedInput || 0)}`;
+
+      document.getElementById('peakLabel').textContent = `Пик: ${fmtTokens(data.peakContextTokens)}`;
+      const history = Array.isArray(data.history) ? data.history : [];
+      const maxBar = Math.max(1, ...history.map((h) => h.totalContext));
+      const barsEl = document.getElementById('bars');
+      barsEl.innerHTML = '';
+
+      history.forEach((step) => {
+        const col = document.createElement('div');
+        col.className = 'bar-col' +
+          (step.compacted ? ' compacted' : '') +
+          (selectedStepIdx === step.index ? ' selected' : '');
+        const fill = document.createElement('div');
+        fill.className = 'bar-fill';
+        const hPct = Math.max(6, Math.round((step.totalContext / maxBar) * 100));
+        fill.style.height = hPct + '%';
+        col.appendChild(fill);
+
+        col.addEventListener('mouseenter', () => renderStepDetail(step));
+        col.addEventListener('mouseleave', () => {
+          const pinned = history.find((s) => s.index === selectedStepIdx) || history[history.length - 1];
+          renderStepDetail(pinned);
+        });
+        col.addEventListener('click', () => {
+          selectedStepIdx = selectedStepIdx === step.index ? null : step.index;
+          render(lastData);
+        });
+        barsEl.appendChild(col);
+      });
+
+      const activeStep = history.find((s) => s.index === selectedStepIdx) || history[history.length - 1];
+      renderStepDetail(activeStep);
+
+      // Top Spikes
+      const spikes = Array.isArray(data.topSpikes) ? data.topSpikes : [];
+      const spikesWrap = document.getElementById('spikesWrap');
+      const spikesList = document.getElementById('spikesList');
+      spikesWrap.classList.toggle('show', spikes.length > 0);
+      spikesList.innerHTML = '';
+      for (const sp of spikes) {
+        const row = document.createElement('div');
+        row.className = 'spike-row' + (selectedStepIdx === sp.index ? ' selected' : '');
+        row.title = `Шаг #${sp.index} (${fmtTime(sp.createdAt)}) — окно стало ${fmtTokens(sp.totalContext)}`;
+
+        const left = document.createElement('div');
+        left.className = 'spike-left';
+        const stepBadge = document.createElement('span');
+        stepBadge.className = 'spike-step';
+        stepBadge.textContent = `#${sp.index}`;
+        const causeEl = document.createElement('span');
+        causeEl.className = 'spike-cause';
+        causeEl.textContent = sp.cause || 'Шаг модели';
+        left.appendChild(stepBadge);
+        left.appendChild(causeEl);
+
+        const deltaEl = document.createElement('span');
+        deltaEl.className = 'spike-delta';
+        deltaEl.textContent = `+${fmtTokens(sp.deltaTokens)}`;
+
+        row.appendChild(left);
+        row.appendChild(deltaEl);
+
+        row.addEventListener('click', () => {
+          selectedStepIdx = selectedStepIdx === sp.index ? null : sp.index;
+          render(lastData);
+        });
+        spikesList.appendChild(row);
+      }
+
+      document.getElementById('updatedLabel').textContent =
+        data.lastStepAt ? `Шаг в ${fmtTime(data.lastStepAt)}` : '';
+
+      if (quotaData) renderQuota();
+    }
+
+    async function pollContext(force = false) {
+      try {
+        const target = selectedConvId || hostConvId || '';
+        const res = await apiPost('/api/context', {
+          conversationId: target,
+          etag: force ? '' : lastEtag,
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.unchanged) return;
+        lastEtag = data.etag || '';
+        lastData = data;
+        render(data);
+        updateCurrentOptionLabel(data);
+      } catch (err) {
+        console.error('Context poll error:', err);
+      }
+    }
+
+    function updateCurrentOptionLabel(data) {
+      const sel = document.getElementById('convSelect');
+      const firstOpt = sel.options[0];
+      if (!firstOpt || selectedConvId) return;
+      if (data && data.title) {
+        const prefix = hostConvId ? 'Этот чат: ' : 'Активный: ';
+        firstOpt.textContent = `${prefix}${data.title} (${fmtTokens(data.currentContextTokens)})`;
+      }
+    }
+
+    async function refreshConversationsList() {
+      try {
+        const res = await apiPost('/api/conversations', {});
+        if (!res.ok) return;
+        const data = await res.json();
+        const sel = document.getElementById('convSelect');
+        const currentVal = sel.value;
+        const firstLabel = sel.options[0]?.textContent || 'Текущий чат (авто)';
+        sel.innerHTML = '';
+
+        const autoOpt = document.createElement('option');
+        autoOpt.value = '';
+        autoOpt.textContent = firstLabel;
+        sel.appendChild(autoOpt);
+
+        for (const c of (data.conversations || [])) {
+          if (hostConvId && c.id === hostConvId) continue;
+          const opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = `${c.title} (${fmtTokens(c.currentContextTokens)})`;
+          sel.appendChild(opt);
+        }
+        sel.value = currentVal;
+      } catch (err) {
+        console.error('Conversations list error:', err);
+      }
+    }
+
+    document.getElementById('convSelect').addEventListener('change', (e) => {
+      selectedConvId = e.target.value;
+      lastEtag = '';
+      selectedStepIdx = null;
+      pollContext(true);
+    });
+
+    document.getElementById('budgetPills').addEventListener('click', (e) => {
+      const btn = e.target.closest('.pill-btn');
+      if (!btn) return;
+      customLimit = Number(btn.dataset.limit || 0);
+      document.querySelectorAll('#budgetPills .pill-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      if (lastData) render(lastData);
+    });
+
+    document.getElementById('refreshQuotaBtn').addEventListener('click', () => {
+      pollQuota(true);
+    });
+
+    document.getElementById('copyCompactBtn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      const orig = btn.innerHTML;
+      try {
+        await navigator.clipboard.writeText('/compact');
+        btn.textContent = 'Скопировано /compact ✓';
+        setTimeout(() => { btn.innerHTML = orig; }, 1600);
+      } catch {
+        btn.textContent = 'Введите /compact в чате';
+        setTimeout(() => { btn.innerHTML = orig; }, 1600);
+      }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        pollContext(false);
+        pollQuota(false);
+        refreshConversationsList();
+      }
+    });
+
+    pollContext(true);
+    pollQuota(false);
+    refreshConversationsList();
+    setInterval(() => {
+      if (document.visibilityState === 'visible') pollContext(false);
+    }, 2000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible') pollQuota(false);
+    }, 60000);
+    setInterval(() => {
+      if (document.visibilityState === 'visible') refreshConversationsList();
+    }, 15000);
+  </script>
+</body>
+</html>

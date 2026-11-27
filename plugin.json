@@ -1,0 +1,12 @@
+{
+  "name": "context-meter",
+  "displayName": "Context Meter",
+  "version": "1.1.0",
+  "description": "Живой виджет заполненности контекстного окна, остатка лимитов (5h и Weekly), кэш-хита и пошагового роста токенов.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/context",
+    "Сколько контекста и лимитов осталось?",
+    "Открой виджет Context Meter"
+  ]
+}
